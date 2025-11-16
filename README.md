@@ -7,7 +7,7 @@ sdk: streamlit
 sdk_version: 1.48.1
 app_file: Home.py
 pinned: false
-python_version: 3.10
+python_version: 3.11
 ---
 
 # AI Medical Diagnosis System

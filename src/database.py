@@ -10,6 +10,7 @@ from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from datetime import datetime
 import json
+import streamlit as st
 
 # Force reload environment variables
 load_dotenv(override=True)
@@ -328,15 +329,42 @@ class SQLPredictionOps:
 
 
 # Factory function to get appropriate user operations
+# --- This is the new function for database.py ---
+
 def get_user_operations():
-    """Get user operations based on database type"""
-    db_conn = DatabaseConnection()
-    connection = db_conn.connect()
-    
-    if db_conn.db_type == 'mongodb':
-        return MongoDBUserOps(connection), db_conn
-    else:
-        return SQLUserOps(connection), db_conn
+    """
+    Connects to MongoDB using the Hugging Face secret
+    and returns the operations class and the client.
+    """
+    # Get the secret connection string from Hugging Face
+    MONGO_URI = os.environ.get("MONGO_URI")
+
+    if not MONGO_URI:
+        st.error("MONGO_URI secret is not set in Hugging Face!")
+        st.stop()
+        return None, None  # Stop the app
+
+    try:
+        # Create a new client connection
+        client = pymongo.MongoClient(MONGO_URI)
+        
+        # Ping the server to confirm a successful connection
+        client.admin.command('ping')
+        
+        # === IMPORTANT ===
+        # Replace "your_database_name" with your actual database name
+        db = client["your_database_name"] 
+        
+        # Create the operations object (assuming your class is named UserOperations)
+        user_ops = UserOperations(db)
+        
+        # Return the ops and the client (so auth.py can close it)
+        return user_ops, client
+        
+    except Exception as e:
+        st.error(f"Failed to connect to MongoDB: {e}")
+        st.stop()
+        return None, None
 
 
 def get_prediction_operations():

@@ -337,10 +337,10 @@ def get_user_operations():
     and returns the operations class and the client.
     """
     # Get the secret connection string from Hugging Face
-    DATABASE_URL = os.environ.get("DATABSE_URL")
+    DATABASE_URL = os.environ.get("DATABASE_URL")
 
     if not DATABASE_URL:
-        st.error("DATABSE_URL secret is not set in Hugging Face!")
+        st.error("DATABASE_URL secret is not set in Hugging Face!")
         st.stop()
         return None, None  # Stop the app
 

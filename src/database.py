@@ -13,38 +13,61 @@ import json
 import streamlit as st
 import pymongo
 
+# Try importing database drivers
+try:
+    from pymongo import MongoClient
+    PYMONGO_AVAILABLE = True
+except ImportError:
+    PYMONGO_AVAILABLE = False
+    MongoClient = None
+
+try:
+    from sqlalchemy import create_engine, Column, Integer, String, DateTime, Text, Float
+    from sqlalchemy.ext.declarative import declarative_base
+    from sqlalchemy.orm import sessionmaker
+    SQLALCHEMY_AVAILABLE = True
+except ImportError:
+    SQLALCHEMY_AVAILABLE = False
+
+from datetime import datetime
+import json
+
 # Force reload environment variables
 load_dotenv(override=True)
 
 DATABASE_URL = os.getenv('DATABASE_URL')
 
-Base = declarative_base()
-
-
-class User(Base):
-    """User model for SQL databases"""
-    __tablename__ = 'users'
+if SQLALCHEMY_AVAILABLE:
+    Base = declarative_base()
     
-    id = Column(Integer, primary_key=True, index=True)
-    username = Column(String(50), unique=True, index=True, nullable=False)
-    email = Column(String(100), unique=True, index=True, nullable=False)
-    password_hash = Column(String(255), nullable=False)
-    full_name = Column(String(100))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    last_login = Column(DateTime)
+    class User(Base):
+        """User model for SQL databases"""
+        __tablename__ = 'users'
+        
+        id = Column(Integer, primary_key=True, index=True)
+        username = Column(String(50), unique=True, index=True, nullable=False)
+        email = Column(String(100), unique=True, index=True, nullable=False)
+        password_hash = Column(String(255), nullable=False)
+        full_name = Column(String(100))
+        created_at = Column(DateTime, default=datetime.utcnow)
+        last_login = Column(DateTime)
 
 
-class PredictionResult(Base):
-    """Prediction result model for SQL databases"""
-    __tablename__ = 'prediction_results'
-    
-    id = Column(Integer, primary_key=True, index=True)
-    username = Column(String(50), index=True, nullable=False)
-    disease_type = Column(String(50), nullable=False)  # 'lung', 'diabetes', 'kidney', 'breast_cancer'
-    prediction_result = Column(String(100), nullable=False)  # 'Normal', 'Pneumonia', 'High Risk', etc.
-    confidence = Column(Float)  # Confidence score or probability
-    test_data = Column(Text)  # JSON string of input parameters
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    class PredictionResult(Base):
+        """Prediction result model for SQL databases"""
+        __tablename__ = 'prediction_results'
+        
+        id = Column(Integer, primary_key=True, index=True)
+        username = Column(String(50), index=True, nullable=False)
+        disease_type = Column(String(50), nullable=False)  # 'lung', 'diabetes', 'kidney', 'breast_cancer'
+        prediction_result = Column(String(100), nullable=False)  # 'Normal', 'Pneumonia', 'High Risk', etc.
+        confidence = Column(Float)  # Confidence score or probability
+        test_data = Column(Text)  # JSON string of input parameters
+        created_at = Column(DateTime, default=datetime.utcnow, index=True)
+else:
+    Base = None
+    User = None
+    PredictionResult = None
 
 
 class DatabaseConnection:
@@ -86,6 +109,9 @@ class DatabaseConnection:
     
     def _connect_mongodb(self):
         """Connect to MongoDB"""
+        if not PYMONGO_AVAILABLE:
+            raise ImportError("pymongo is not installed. Install it with: pip install pymongo")
+        
         try:
             client = MongoClient(self.db_url)
             # Test connection
@@ -330,42 +356,15 @@ class SQLPredictionOps:
 
 
 # Factory function to get appropriate user operations
-# --- This is the new function for database.py ---
-
 def get_user_operations():
-    """
-    Connects to MongoDB using the Hugging Face secret
-    and returns the operations class and the client.
-    """
-    # Get the secret connection string from Hugging Face
-    DATABASE_URL = os.environ.get("DATABASE_URL")
-
-    if not DATABASE_URL:
-        st.error("DATABASE_URL secret is not set in Hugging Face!")
-        st.stop()
-        return None, None  # Stop the app
-
-    try:
-        # Create a new client connection
-        client = pymongo.MongoClient(DATABASE_URL)
-        
-        # Ping the server to confirm a successful connection
-        client.admin.command('ping')
-        
-        # === IMPORTANT ===
-        # Replace "your_database_name" with your actual database name
-        db = client["your_database_name"] 
-        
-        # Create the operations object (assuming your class is named UserOperations)
-        user_ops = UserOperations(db)
-        
-        # Return the ops and the client (so auth.py can close it)
-        return user_ops, client
-        
-    except Exception as e:
-        st.error(f"Failed to connect to MongoDB: {e}")
-        st.stop()
-        return None, None
+    """Get user operations based on database type"""
+    db_conn = DatabaseConnection()
+    connection = db_conn.connect()
+    
+    if db_conn.db_type == 'mongodb':
+        return MongoDBUserOps(connection), db_conn
+    else:
+        return SQLUserOps(connection), db_conn
 
 
 def get_prediction_operations():

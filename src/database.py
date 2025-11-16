@@ -339,7 +339,7 @@ def get_user_operations():
     # Get the secret connection string from Hugging Face
     DATABASE_URL = os.environ.get("DATABSE_URL")
 
-    if not MONGO_URI:
+    if not DATABASE_URL:
         st.error("DATABSE_URL secret is not set in Hugging Face!")
         st.stop()
         return None, None  # Stop the app

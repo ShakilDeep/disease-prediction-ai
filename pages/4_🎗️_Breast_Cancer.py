@@ -240,7 +240,7 @@ def predict_breast_cancer(image, model):
         }
         # Normalize probabilities
         total = sum(probabilities.values())
-        probabilities = {k: v/total for k, v in probabilities.values()}
+        probabilities = {k: v/total for k, v in probabilities.items()}
         
         # Generate attention map (dummy)
         attention_map = np.random.rand(150, 150)

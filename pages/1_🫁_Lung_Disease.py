@@ -250,7 +250,8 @@ st.markdown("""
 # Model loading with caching
 @st.cache_resource
 def load_lung_model():
-    """Load the lung disease detection model."""
+    """Load the lung disease detection model with enhanced compatibility."""
+    import h5py
     
     possible_paths = [
         "saved_models/lung_disease_model.h5",
@@ -258,14 +259,81 @@ def load_lung_model():
         "../../saved_models/lung_disease_model.h5",
         os.path.join(os.getcwd(), "saved_models", "lung_disease_model.h5"),
         os.path.join(os.path.dirname(__file__), "..", "saved_models", "lung_disease_model.h5"),
-        os.path.join(os.path.dirname(__file__), "..", "..", "saved_models", "lung_disease_model.h5")
+        os.path.join(os.path.dirname(__file__), "..", "..", "saved_models", "lung_disease_model.h5"),
+        "/app/saved_models/lung_disease_model.h5",  # Hugging Face Spaces path
+        os.path.join("/app", "saved_models", "lung_disease_model.h5")
     ]
     
     for model_path in possible_paths:
         if os.path.exists(model_path):
             try:
-                model = tf.keras.models.load_model(model_path)
-                return model, True
+                # Method 1: Try loading with compile=False and safe_mode
+                try:
+                    model = tf.keras.models.load_model(
+                        model_path, 
+                        compile=False,
+                        safe_mode=False  # Bypass strict deserialization
+                    )
+                    model.compile(
+                        optimizer='adam',
+                        loss='binary_crossentropy',
+                        metrics=['accuracy']
+                    )
+                    st.success(f"✅ Model loaded successfully from {os.path.basename(model_path)}")
+                    return model, True
+                except:
+                    pass
+                
+                # Method 2: Try with custom_objects to handle InputLayer
+                try:
+                    custom_objects = {
+                        'InputLayer': tf.keras.layers.InputLayer
+                    }
+                    model = tf.keras.models.load_model(
+                        model_path,
+                        compile=False,
+                        custom_objects=custom_objects
+                    )
+                    model.compile(
+                        optimizer='adam',
+                        loss='binary_crossentropy',
+                        metrics=['accuracy']
+                    )
+                    st.success(f"✅ Model loaded successfully from {os.path.basename(model_path)}")
+                    return model, True
+                except:
+                    pass
+                
+                # Method 3: Load weights only approach
+                try:
+                    # Read model architecture from h5 file
+                    with h5py.File(model_path, 'r') as f:
+                        if 'model_config' in f.attrs:
+                            import json
+                            model_config = json.loads(f.attrs['model_config'])
+                            # Remove batch_shape from InputLayer configs
+                            if 'config' in model_config and 'layers' in model_config['config']:
+                                for layer in model_config['config']['layers']:
+                                    if 'batch_shape' in layer.get('config', {}):
+                                        # Convert batch_shape to input_shape
+                                        batch_shape = layer['config'].pop('batch_shape')
+                                        if batch_shape and len(batch_shape) > 1:
+                                            layer['config']['input_shape'] = batch_shape[1:]
+                            
+                            # Create model from modified config
+                            model = tf.keras.models.model_from_json(json.dumps(model_config))
+                            model.load_weights(model_path)
+                            model.compile(
+                                optimizer='adam',
+                                loss='binary_crossentropy',
+                                metrics=['accuracy']
+                            )
+                            st.success(f"✅ Model loaded successfully from {os.path.basename(model_path)}")
+                            return model, True
+                except Exception as e:
+                    st.warning(f"⚠️ Advanced loading failed for {os.path.basename(model_path)}: {str(e)}")
+                    continue
+                    
             except Exception as e:
                 st.warning(f"❌ Failed to load model from {model_path}: {str(e)}")
                 continue
@@ -714,7 +782,7 @@ def generate_pdf_report(image, prediction, confidence, probabilities, patient_na
     
     pdf.cell(95, 7, datetime.now().strftime("%B %d, %Y - %I:%M %p"), 0, 1)
     
-    return pdf.output(dest='S').encode('latin-1')
+    return bytes(pdf.output())
 
 # Main page content
 # Professional header

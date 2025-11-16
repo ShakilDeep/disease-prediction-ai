@@ -1,7 +1,4 @@
-"""
-Authentication module for Disease Prediction System
-Handles user registration, login, password hashing, and session management
-"""
+
 import bcrypt
 import streamlit as st
 from datetime import datetime, timedelta
@@ -10,7 +7,6 @@ from database import get_user_operations
 
 
 class Auth:
-    """Authentication handler"""
     
     def __init__(self):
         """Initialize authentication"""
@@ -36,8 +32,7 @@ class Auth:
     
     def _restore_session(self):
         """Restore session from persistent state if available"""
-        # Session state persists during the Streamlit session
-        # Only restore if we lost authentication but have session token
+
         if not st.session_state.authenticated and st.session_state.session_token:
             try:
                 username = st.session_state.username
@@ -65,7 +60,7 @@ class Auth:
                     
                     db_conn.close()
             except Exception:
-                pass  # Silently fail if session restoration doesn't work
+                pass  
     
     @staticmethod
     def verify_password(password: str, hashed_password: str) -> bool:
@@ -149,22 +144,19 @@ class Auth:
             if not username or not password:
                 return False, "Username and password are required"
             
-            # Get database operations
             user_ops, db_conn = get_user_operations()
             
-            # Get user from database
             user = user_ops.get_user_by_username(username)
             
             if not user:
                 db_conn.close()
                 return False, "Invalid username or password"
             
-            # Get password hash based on database type
             if isinstance(user, dict):  # MongoDB
                 password_hash = user['password_hash']
                 full_name = user.get('full_name', username)
                 email = user.get('email', '')
-            else:  # SQL
+            else:  
                 password_hash = user.password_hash
                 full_name = user.full_name or username
                 email = user.email

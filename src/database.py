@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from datetime import datetime
 import json
 import streamlit as st
+import pymongo
 
 # Force reload environment variables
 load_dotenv(override=True)

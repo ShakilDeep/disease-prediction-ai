@@ -337,16 +337,16 @@ def get_user_operations():
     and returns the operations class and the client.
     """
     # Get the secret connection string from Hugging Face
-    MONGO_URI = os.environ.get("MONGO_URI")
+    DATABASE_URL = os.environ.get("DATABSE_URL")
 
     if not MONGO_URI:
-        st.error("MONGO_URI secret is not set in Hugging Face!")
+        st.error("DATABSE_URL secret is not set in Hugging Face!")
         st.stop()
         return None, None  # Stop the app
 
     try:
         # Create a new client connection
-        client = pymongo.MongoClient(MONGO_URI)
+        client = pymongo.MongoClient(DATABASE_URL)
         
         # Ping the server to confirm a successful connection
         client.admin.command('ping')

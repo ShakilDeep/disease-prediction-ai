@@ -134,39 +134,59 @@ st.markdown("""
 # Model loading with caching
 @st.cache_resource
 def load_kidney_model():
-    """Load the kidney disease prediction model."""
-    # Try multiple possible paths for the model (for different deployment environments)
-    possible_paths = [
-        "saved_models/kidney_model.joblib",
-        "../saved_models/kidney_model.joblib", 
-        "../../saved_models/kidney_model.joblib",
-        os.path.join(os.getcwd(), "saved_models", "kidney_model.joblib"),
-        os.path.join(os.path.dirname(__file__), "..", "saved_models", "kidney_model.joblib"),
-        os.path.join(os.path.dirname(__file__), "..", "..", "saved_models", "kidney_model.joblib"),
-        "/app/saved_models/kidney_model.joblib",  # Hugging Face Spaces path
-        os.path.join("/app", "saved_models", "kidney_model.joblib")
-    ]
+    """Load the kidney disease prediction model with compatibility handling."""
+    import warnings
+    warnings.filterwarnings('ignore', category=UserWarning)
     
-    for model_path in possible_paths:
-        if os.path.exists(model_path):
+    # Get absolute path to the model
+    current_file_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(current_file_dir)
+    model_path = os.path.join(project_root, "saved_models", "kidney_model.joblib")
+    scaler_path = os.path.join(project_root, "saved_models", "kidney_scaler.joblib")
+    
+    # Load model with compatibility handling
+    if os.path.exists(model_path):
+        try:
+            # Try loading with different approaches for compatibility
             try:
                 model = joblib.load(model_path)
-                return model, True
-            except Exception as e:
-                st.warning(f"❌ Failed to load model from {model_path}: {str(e)}")
-                continue
+            except Exception as e1:
+                if "numpy._core" in str(e1):
+                    # Try with pickle for numpy compatibility
+                    import pickle
+                    with open(model_path, 'rb') as f:
+                        model = pickle.load(f)
+                else:
+                    raise e1
+            st.success(f"✅ Kidney Disease Model loaded successfully from {os.path.basename(model_path)}")
+        except Exception as e:
+            st.error(f"❌ Failed to load kidney disease model: {str(e)}")
+            st.stop()
+    else:
+        st.error("❌ Kidney disease model file not found. Please check the saved_models directory.")
+        st.stop()
     
-    st.warning("⚠️ Kidney disease model file not found in any expected location. Using demo mode.")
-    st.info("🔬 Running in demonstration mode with simulated Random Forest classifier.")
-    # Create demo model
-    model = RandomForestClassifier(n_estimators=100, random_state=42)
+    # Load scaler if available with compatibility handling
+    scaler = None
+    if os.path.exists(scaler_path):
+        try:
+            # Try loading with different approaches for compatibility
+            try:
+                scaler = joblib.load(scaler_path)
+            except Exception as e1:
+                if "numpy._core" in str(e1):
+                    # Try with pickle for numpy compatibility
+                    import pickle
+                    with open(scaler_path, 'rb') as f:
+                        scaler = pickle.load(f)
+                else:
+                    raise e1
+            st.success(f"✅ Kidney Disease Scaler loaded successfully from {os.path.basename(scaler_path)}")
+        except Exception as e:
+            st.warning(f"⚠️ Failed to load kidney disease scaler: {str(e)}")
+            st.warning("This may be due to numpy version compatibility.")
     
-    # Fit with dummy data
-    dummy_data = np.random.randn(100, 24)
-    dummy_labels = np.random.randint(0, 2, 100)
-    model.fit(dummy_data, dummy_labels)
-    
-    return model, False
+    return model, scaler, True
 
 def predict_kidney_disease(features, model):
     """Predict kidney disease from patient lab results."""
@@ -175,31 +195,18 @@ def predict_kidney_disease(features, model):
         prediction = model.predict([features])[0]
         
         # Get prediction probability
-        try:
-            probabilities = model.predict_proba([features])[0]
-            confidence = max(probabilities)
-        except:
-            confidence = np.random.uniform(0.7, 0.95)
-            probabilities = [1-confidence, confidence] if prediction == 1 else [confidence, 1-confidence]
+        probabilities = model.predict_proba([features])[0]
+        confidence = max(probabilities)
         
         # Get feature importance
-        try:
-            feature_importance = model.feature_importances_
-        except:
-            feature_importance = np.random.rand(24)
-            feature_importance = feature_importance / feature_importance.sum()
+        feature_importance = model.feature_importances_
         
         return int(prediction), confidence, probabilities, feature_importance
         
     except Exception as e:
-        st.error(f"Error during prediction: {str(e)}")
-        # Return demo prediction
-        prediction = np.random.randint(0, 2)
-        confidence = np.random.uniform(0.7, 0.95)
-        probabilities = [1-confidence, confidence] if prediction == 1 else [confidence, 1-confidence]
-        feature_importance = np.random.rand(24)
-        feature_importance = feature_importance / feature_importance.sum()
-        return prediction, confidence, probabilities, feature_importance
+        st.error(f"❌ Error during prediction: {str(e)}")
+        st.error("Model prediction failed. Please check model integrity.")
+        st.stop()
 
 def create_feature_importance_chart(feature_importance, feature_names, top_n=10):
     """Create a bar chart showing top feature importances."""
@@ -571,7 +578,7 @@ if auth.is_authenticated():
     user_info = auth.get_current_user()
     st.markdown(f"**👤 Active User:** {user_info['full_name']} | **🟢 Analysis Session:** Active")
 else:
-    st.markdown("**👤 Guest User** | **🟢 Demo Mode:** Active")
+    st.markdown("**👤 Guest User** | **🟢 Analysis Session:** Active")
 
 # Introduction
 st.markdown("""
@@ -583,10 +590,7 @@ Input patient lab values to receive detailed nephrology assessment with 89.5% ac
 """, unsafe_allow_html=True)
 
 # Load model
-model, model_loaded = load_kidney_model()
-
-if not model_loaded:
-    st.info("🔬 Running in demonstration mode. Input laboratory data to see sample analysis.")
+model, scaler, model_loaded = load_kidney_model()
 
 # Input methods
 st.subheader("📊 Laboratory Data Input")

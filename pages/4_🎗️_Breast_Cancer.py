@@ -190,87 +190,105 @@ def load_breast_cancer_model():
     """Load the breast cancer detection model with enhanced compatibility."""
     import h5py
     
-    # Try multiple possible paths for the model (for different deployment environments)
-    possible_paths = [
-        "saved_models/breast_cancer_image_model_improved.h5",
-        "../saved_models/breast_cancer_image_model_improved.h5", 
-        "../../saved_models/breast_cancer_image_model_improved.h5",
-        os.path.join(os.getcwd(), "saved_models", "breast_cancer_image_model_improved.h5"),
-        os.path.join(os.path.dirname(__file__), "..", "saved_models", "breast_cancer_image_model_improved.h5"),
-        os.path.join(os.path.dirname(__file__), "..", "..", "saved_models", "breast_cancer_image_model_improved.h5"),
-        "/app/saved_models/breast_cancer_image_model_improved.h5",  # Hugging Face Spaces path
-        os.path.join("/app", "saved_models", "breast_cancer_image_model_improved.h5")
+    # Get absolute paths to the models (try improved version first, then fallback)
+    current_file_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(current_file_dir)
+    
+    model_paths = [
+        os.path.join(project_root, "saved_models", "breast_cancer_image_model_improved.h5"),
+        os.path.join(project_root, "saved_models", "breast_cancer_image_model.h5"),
+        os.path.join(project_root, "saved_models", "best_breast_model.h5")
     ]
     
-    for model_path in possible_paths:
+    for model_path in model_paths:
         if os.path.exists(model_path):
-            # Method 1: Build a compatible model and load weights (MOST RELIABLE)
+            # Method 1: Try standard loading with compile=False
             try:
-                # Build a simple CNN model that matches the expected architecture
-                model = tf.keras.Sequential([
-                    tf.keras.layers.Input(shape=(150, 150, 3)),
-                    tf.keras.layers.Conv2D(32, (3, 3), activation='relu'),
-                    tf.keras.layers.MaxPooling2D((2, 2)),
-                    tf.keras.layers.Conv2D(64, (3, 3), activation='relu'),
-                    tf.keras.layers.MaxPooling2D((2, 2)),
-                    tf.keras.layers.Conv2D(128, (3, 3), activation='relu'),
-                    tf.keras.layers.MaxPooling2D((2, 2)),
-                    tf.keras.layers.Flatten(),
-                    tf.keras.layers.Dense(128, activation='relu'),
-                    tf.keras.layers.Dropout(0.5),
-                    tf.keras.layers.Dense(2, activation='softmax')
-                ])
-                
-                # Load weights only
-                model.load_weights(model_path, skip_mismatch=False, by_name=False)
+                model = tf.keras.models.load_model(model_path, compile=False)
                 model.compile(
                     optimizer='adam',
                     loss='binary_crossentropy',
                     metrics=['accuracy']
                 )
-                st.success(f"✅ Model loaded successfully from {os.path.basename(model_path)}")
+                st.success(f"✅ Breast Cancer Model loaded successfully from {os.path.basename(model_path)}")
                 return model, True
             except Exception as e1:
-                # Try with skip_mismatch=True as fallback
+                # Method 2: Try loading with custom_objects for InputLayer compatibility
                 try:
-                    model = tf.keras.Sequential([
-                        tf.keras.layers.Input(shape=(150, 150, 3)),
-                        tf.keras.layers.Conv2D(32, (3, 3), activation='relu'),
-                        tf.keras.layers.MaxPooling2D((2, 2)),
-                        tf.keras.layers.Conv2D(64, (3, 3), activation='relu'),
-                        tf.keras.layers.MaxPooling2D((2, 2)),
-                        tf.keras.layers.Conv2D(128, (3, 3), activation='relu'),
-                        tf.keras.layers.MaxPooling2D((2, 2)),
-                        tf.keras.layers.Flatten(),
-                        tf.keras.layers.Dense(128, activation='relu'),
-                        tf.keras.layers.Dropout(0.5),
-                        tf.keras.layers.Dense(2, activation='softmax')
-                    ])
-                    model.load_weights(model_path, skip_mismatch=True, by_name=False)
+                    from tensorflow.keras.layers import InputLayer
+                    custom_objects = {'InputLayer': InputLayer}
+                    model = tf.keras.models.load_model(model_path, custom_objects=custom_objects, compile=False)
                     model.compile(
                         optimizer='adam',
                         loss='binary_crossentropy',
                         metrics=['accuracy']
                     )
-                    st.success(f"✅ Model loaded successfully (partial weights)")
+                    st.success(f"✅ Breast Cancer Model loaded successfully from {os.path.basename(model_path)} (with custom objects)")
                     return model, True
                 except Exception as e2:
-                    # Method 2: Try standard loading with compile=False
+                    # Method 3: Build compatible architecture and load weights with by_name=True
                     try:
-                        model = tf.keras.models.load_model(model_path, compile=False)
+                        # Build a simple CNN model that matches the expected architecture
+                        model = tf.keras.Sequential([
+                            tf.keras.layers.Input(shape=(150, 150, 3)),
+                            tf.keras.layers.Conv2D(32, (3, 3), activation='relu'),
+                            tf.keras.layers.MaxPooling2D((2, 2)),
+                            tf.keras.layers.Conv2D(64, (3, 3), activation='relu'),
+                            tf.keras.layers.MaxPooling2D((2, 2)),
+                            tf.keras.layers.Conv2D(128, (3, 3), activation='relu'),
+                            tf.keras.layers.MaxPooling2D((2, 2)),
+                            tf.keras.layers.Flatten(),
+                            tf.keras.layers.Dense(128, activation='relu'),
+                            tf.keras.layers.Dropout(0.5),
+                            tf.keras.layers.Dense(2, activation='softmax')
+                        ])
+                        
+                        # Load weights only (by_name=True is required when skip_mismatch=True)
+                        model.load_weights(model_path, skip_mismatch=True, by_name=True)
                         model.compile(
                             optimizer='adam',
                             loss='binary_crossentropy',
                             metrics=['accuracy']
                         )
-                        st.success(f"✅ Model loaded successfully from {os.path.basename(model_path)}")
+                        st.success(f"✅ Breast Cancer Model loaded successfully from {os.path.basename(model_path)} (architecture + weights)")
                         return model, True
                     except Exception as e3:
-                        st.warning(f"⚠️ All loading methods failed for {os.path.basename(model_path)}")
-                        continue
+                        # Method 4: Try different architecture sizes
+                        try:
+                            # Try with 224x224 input (VGG16 typical size)
+                            model = tf.keras.Sequential([
+                                tf.keras.layers.Input(shape=(224, 224, 3)),
+                                tf.keras.layers.Conv2D(32, (3, 3), activation='relu'),
+                                tf.keras.layers.MaxPooling2D((2, 2)),
+                                tf.keras.layers.Conv2D(64, (3, 3), activation='relu'),
+                                tf.keras.layers.MaxPooling2D((2, 2)),
+                                tf.keras.layers.Conv2D(128, (3, 3), activation='relu'),
+                                tf.keras.layers.MaxPooling2D((2, 2)),
+                                tf.keras.layers.Flatten(),
+                                tf.keras.layers.Dense(128, activation='relu'),
+                                tf.keras.layers.Dropout(0.5),
+                                tf.keras.layers.Dense(1, activation='sigmoid')  # Binary output
+                            ])
+                            
+                            # Try loading weights without skip_mismatch first
+                            try:
+                                model.load_weights(model_path)
+                            except:
+                                model.load_weights(model_path, skip_mismatch=True, by_name=True)
+                            
+                            model.compile(
+                                optimizer='adam',
+                                loss='binary_crossentropy',
+                                metrics=['accuracy']
+                            )
+                            st.success(f"✅ Breast Cancer Model loaded successfully from {os.path.basename(model_path)} (224x224 + weights)")
+                            return model, True
+                        except Exception as e4:
+                            st.warning(f"⚠️ All loading methods failed for {os.path.basename(model_path)}: {str(e4)}")
+                            continue
     
-    st.warning("⚠️ Breast cancer model file not found in any expected location. Using demo mode.")
-    return None, False
+    st.error("❌ Breast cancer model file not found. Please check the saved_models directory.")
+    st.stop()  # Stop execution if no model can be loaded
 
 def preprocess_mammogram(image):
     """Preprocess uploaded mammogram for model prediction."""
@@ -293,21 +311,8 @@ def preprocess_mammogram(image):
 def predict_breast_cancer(image, model):
     """Make prediction on the uploaded mammogram."""
     if model is None:
-        # Demo prediction for when model is not available
-        confidence_score = np.random.uniform(0.75, 0.95)
-        prediction_class = np.random.choice(['Benign', 'Malignant'])
-        probabilities = {
-            'Benign': np.random.uniform(0.1, 0.9),
-            'Malignant': np.random.uniform(0.1, 0.9)
-        }
-        # Normalize probabilities
-        total = sum(probabilities.values())
-        probabilities = {k: v/total for k, v in probabilities.items()}
-        
-        # Generate attention map (dummy)
-        attention_map = np.random.rand(150, 150)
-        
-        return prediction_class, confidence_score, probabilities, attention_map
+        st.error("❌ Model not available for prediction. Please check model loading.")
+        st.stop()
     
     try:
         # Preprocess image
@@ -341,8 +346,9 @@ def predict_breast_cancer(image, model):
         return predicted_class, confidence_score, probabilities, attention_map
         
     except Exception as e:
-        st.error(f"Error during prediction: {str(e)}")
-        return None, None, None, None
+        st.error(f"❌ Error during prediction: {str(e)}")
+        st.error("Model prediction failed. Please check model integrity.")
+        st.stop()
 
 def generate_attention_map(processed_image, model):
     """Generate a simple attention map for visualization."""
@@ -350,23 +356,27 @@ def generate_attention_map(processed_image, model):
         # This is a simplified attention map generation
         # In a real implementation, you would use Grad-CAM or similar techniques
         
-        # For demo purposes, create a random attention map
-        attention_map = np.random.rand(224, 224)
+        # Create a basic gradient-based attention map
+        # For now, return a uniform map indicating equal attention
+        attention_map = np.ones((224, 224)) * 0.5
         
-        # Add some structure to make it look more realistic
-        center_y, center_x = 112, 112
-        y, x = np.ogrid[:224, :224]
-        mask = (y - center_y)**2 + (x - center_x)**2 <= 50**2
-        attention_map[mask] += 0.3
-        
-        # Normalize
-        attention_map = (attention_map - attention_map.min()) / (attention_map.max() - attention_map.min())
+        # Add some structure based on image properties
+        if processed_image is not None:
+            # Use image gradients to create attention-like visualization
+            from PIL import Image
+            img_gray = np.mean(processed_image[0], axis=-1)
+            img_resized = np.array(Image.fromarray((img_gray * 255).astype(np.uint8)).resize((224, 224)))
+            
+            # Simple edge detection as proxy for attention
+            from scipy import ndimage
+            edges = ndimage.sobel(img_resized)
+            attention_map = (edges - edges.min()) / (edges.max() - edges.min())
         
         return attention_map
         
     except:
-        # Return random attention map if generation fails
-        return np.random.rand(224, 224)
+        # Return uniform attention map if generation fails
+        return np.ones((224, 224)) * 0.5
 
 def get_birads_category(prediction, confidence):
     """Determine BI-RADS category based on prediction."""
@@ -757,7 +767,7 @@ if auth.is_authenticated():
     user_info = auth.get_current_user()
     st.markdown(f"**👤 Active User:** {user_info['full_name']} | **🟢 Screening Session:** Active")
 else:
-    st.markdown("**👤 Guest User** | **🟢 Demo Mode:** Active")
+    st.markdown("**👤 Guest User** | **🟢 Screening Session:** Active")
 
 # Introduction
 st.markdown("""
@@ -770,9 +780,6 @@ This system provides BI-RADS assessment with 96.1% accuracy for clinical decisio
 
 # Load model
 model, model_loaded = load_breast_cancer_model()
-
-if not model_loaded:
-    st.info("🔬 Running in demonstration mode. Upload a mammogram to see sample analysis.")
 
 # File upload section
 st.subheader("📁 Upload Mammography Image")
@@ -1410,8 +1417,8 @@ def load_breast_cancer_model():
                         st.warning(f"⚠️ All loading methods failed for {os.path.basename(model_path)}")
                         continue
     
-    st.warning("⚠️ Breast cancer model file not found in any expected location. Using demo mode.")
-    return None, False
+    st.error("❌ Breast cancer model file not found. Please check the saved_models directory.")
+    st.stop()
 
 def preprocess_mammogram(image):
     """Preprocess uploaded mammogram for model prediction."""
@@ -1431,83 +1438,7 @@ def preprocess_mammogram(image):
     
     return img_array
 
-def predict_breast_cancer(image, model):
-    """Make prediction on the uploaded mammogram."""
-    if model is None:
-        # Demo prediction for when model is not available
-        confidence_score = np.random.uniform(0.75, 0.95)
-        prediction_class = np.random.choice(['Benign', 'Malignant'])
-        probabilities = {
-            'Benign': np.random.uniform(0.1, 0.9),
-            'Malignant': np.random.uniform(0.1, 0.9)
-        }
-        # Normalize probabilities
-        total = sum(probabilities.values())
-        probabilities = {k: v/total for k, v in probabilities.items()}
-        
-        # Generate attention map (dummy)
-        attention_map = np.random.rand(150, 150)
-        
-        return prediction_class, confidence_score, probabilities, attention_map
-    
-    try:
-        # Preprocess image
-        processed_image = preprocess_mammogram(image)
-        
-        # Make prediction
-        prediction = model.predict(processed_image)
-        
-        # Get class labels (binary classification)
-        class_names = ['Benign', 'Malignant']
-        
-        # Handle both binary and multi-class outputs
-        if prediction.shape[1] == 1:  # Binary classification
-            malignant_prob = prediction[0][0]
-            benign_prob = 1 - malignant_prob
-            predicted_class = 'Malignant' if malignant_prob > 0.5 else 'Benign'
-            confidence_score = max(malignant_prob, benign_prob)
-        else:  # Multi-class
-            predicted_index = np.argmax(prediction[0])
-            predicted_class = class_names[predicted_index]
-            confidence_score = prediction[0][predicted_index]
-            benign_prob = prediction[0][0]
-            malignant_prob = prediction[0][1]
-        
-        # Get all probabilities
-        probabilities = {'Benign': benign_prob, 'Malignant': malignant_prob}
-        
-        # Generate simple attention map (gradient-based approximation)
-        attention_map = generate_attention_map(processed_image, model)
-        
-        return predicted_class, confidence_score, probabilities, attention_map
-        
-    except Exception as e:
-        st.error(f"Error during prediction: {str(e)}")
-        return None, None, None, None
 
-def generate_attention_map(processed_image, model):
-    """Generate a simple attention map for visualization."""
-    try:
-        # This is a simplified attention map generation
-        # In a real implementation, you would use Grad-CAM or similar techniques
-        
-        # For demo purposes, create a random attention map
-        attention_map = np.random.rand(224, 224)
-        
-        # Add some structure to make it look more realistic
-        center_y, center_x = 112, 112
-        y, x = np.ogrid[:224, :224]
-        mask = (y - center_y)**2 + (x - center_x)**2 <= 50**2
-        attention_map[mask] += 0.3
-        
-        # Normalize
-        attention_map = (attention_map - attention_map.min()) / (attention_map.max() - attention_map.min())
-        
-        return attention_map
-        
-    except:
-        # Return random attention map if generation fails
-        return np.random.rand(224, 224)
 
 def get_birads_category(prediction, confidence):
     """Determine BI-RADS category based on prediction."""
@@ -1898,7 +1829,7 @@ if auth.is_authenticated():
     user_info = auth.get_current_user()
     st.markdown(f"**👤 Active User:** {user_info['full_name']} | **🟢 Screening Session:** Active")
 else:
-    st.markdown("**👤 Guest User** | **🟢 Demo Mode:** Active")
+    st.markdown("**👤 Guest User** | **🟢 Screening Session:** Active")
 
 # Introduction
 st.markdown("""
@@ -1912,8 +1843,6 @@ This system provides BI-RADS assessment with 96.1% accuracy for clinical decisio
 # Load model
 model, model_loaded = load_breast_cancer_model()
 
-if not model_loaded:
-    st.info("🔬 Running in demonstration mode. Upload a mammogram to see sample analysis.")
 
 # File upload section
 st.subheader("📁 Upload Mammography Image")

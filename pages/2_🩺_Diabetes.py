@@ -134,78 +134,75 @@ st.markdown("""
 # Model loading with caching
 @st.cache_resource
 def load_diabetes_model():
-    """Load the diabetes prediction model and scaler."""
-    # Try multiple possible paths for different deployment environments
-    possible_model_paths = [
-        "saved_models/diabetes_model_optimized.joblib",
-        "saved_models/diabetes_model.joblib",
-        "../saved_models/diabetes_model_optimized.joblib", 
-        "../saved_models/diabetes_model.joblib",
-        "../../saved_models/diabetes_model_optimized.joblib",
-        "../../saved_models/diabetes_model.joblib",
-        os.path.join(os.getcwd(), "saved_models", "diabetes_model_optimized.joblib"),
-        os.path.join(os.getcwd(), "saved_models", "diabetes_model.joblib"),
-        os.path.join(os.path.dirname(__file__), "..", "saved_models", "diabetes_model_optimized.joblib"),
-        os.path.join(os.path.dirname(__file__), "..", "saved_models", "diabetes_model.joblib"),
-        "/app/saved_models/diabetes_model_optimized.joblib",
-        "/app/saved_models/diabetes_model.joblib"
+    """Load the diabetes prediction model and scaler with compatibility handling."""
+    import warnings
+    warnings.filterwarnings('ignore', category=UserWarning)
+    
+    # Get absolute paths to the models
+    current_file_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(current_file_dir)
+    
+    # Try optimized model first, then fallback to regular model
+    model_paths = [
+        os.path.join(project_root, "saved_models", "diabetes_model_optimized.joblib"),
+        os.path.join(project_root, "saved_models", "diabetes_model.joblib")
     ]
     
-    possible_scaler_paths = [
-        "saved_models/diabetes_scaler.joblib",
-        "../saved_models/diabetes_scaler.joblib",
-        "../../saved_models/diabetes_scaler.joblib",
-        os.path.join(os.getcwd(), "saved_models", "diabetes_scaler.joblib"),
-        os.path.join(os.path.dirname(__file__), "..", "saved_models", "diabetes_scaler.joblib"),
-        "/app/saved_models/diabetes_scaler.joblib"
-    ]
+    scaler_path = os.path.join(project_root, "saved_models", "diabetes_scaler.joblib")
     
     model = None
     scaler = None
-    model_loaded = False
-    scaler_loaded = False
     
-    # Try to load model
-    for model_path in possible_model_paths:
+    # Load model with compatibility handling
+    for model_path in model_paths:
         if os.path.exists(model_path):
             try:
-                model = joblib.load(model_path)
-                model_loaded = True
+                # Try loading with different joblib backends for compatibility
+                try:
+                    model = joblib.load(model_path)
+                except Exception as e1:
+                    if "numpy._core" in str(e1):
+                        # Try with different loading approach for numpy compatibility
+                        import pickle
+                        with open(model_path, 'rb') as f:
+                            model = pickle.load(f)
+                    else:
+                        raise e1
+                        
+                st.success(f"✅ Diabetes Model loaded successfully from {os.path.basename(model_path)}")
                 break
             except Exception as e:
-                st.warning(f"Could not load model from {model_path}: {str(e)}")
+                st.warning(f"Failed to load model from {os.path.basename(model_path)}: {str(e)}")
     
-    # Try to load scaler
-    for scaler_path in possible_scaler_paths:
-        if os.path.exists(scaler_path):
+    if model is None:
+        st.error("❌ Diabetes model file not found. Please check the saved_models directory.")
+        st.stop()
+    
+    # Load scaler with compatibility handling
+    if os.path.exists(scaler_path):
+        try:
+            # Try loading with different approaches for compatibility
             try:
                 scaler = joblib.load(scaler_path)
-                scaler_loaded = True
-                break
-            except Exception as e:
-                st.warning(f"Could not load scaler from {scaler_path}: {str(e)}")
+            except Exception as e1:
+                if "numpy._core" in str(e1):
+                    # Try with different loading approach for numpy compatibility
+                    import pickle
+                    with open(scaler_path, 'rb') as f:
+                        scaler = pickle.load(f)
+                else:
+                    raise e1
+                    
+            st.success(f"✅ Diabetes Scaler loaded successfully from {os.path.basename(scaler_path)}")
+        except Exception as e:
+            st.error(f"❌ Failed to load diabetes scaler: {str(e)}")
+            st.error("This may be due to numpy version compatibility. Consider regenerating the scaler.")
+            st.stop()
+    else:
+        st.error("❌ Diabetes scaler file not found. Please check the saved_models directory.")
+        st.stop()
     
-    if not model_loaded or not scaler_loaded:
-        st.warning("⚠️ Could not load trained models. Running in demonstration mode.")
-        st.info("🔬 Using simulated KNN classifier for demo purposes.")
-        # Create demo model
-        model = KNeighborsClassifier(n_neighbors=5)
-        scaler = StandardScaler()
-        
-        # Fit with dummy data that resembles real diabetes data
-        np.random.seed(42)  # For reproducible demo results
-        dummy_data = np.random.randn(1000, 8)
-        # Make it more realistic - add some patterns
-        dummy_data[:, 1] = np.random.uniform(70, 200, 1000)  # Glucose
-        dummy_data[:, 5] = np.random.uniform(18, 40, 1000)   # BMI
-        dummy_labels = (dummy_data[:, 1] > 140).astype(int)  # Simple rule for demo
-        
-        scaler.fit(dummy_data)
-        model.fit(scaler.transform(dummy_data), dummy_labels)
-        scaler.fit(dummy_data)
-        model.fit(scaler.transform(dummy_data), dummy_labels)
-    
-    return model, scaler, model_loaded and scaler_loaded
+    return model, scaler, True
 
 def predict_diabetes_risk(features, model, scaler):
     """Predict diabetes risk from patient features."""
@@ -217,22 +214,15 @@ def predict_diabetes_risk(features, model, scaler):
         prediction = model.predict(features_scaled)[0]
         
         # Get prediction probability
-        try:
-            probabilities = model.predict_proba(features_scaled)[0]
-            confidence = max(probabilities)
-        except:
-            confidence = np.random.uniform(0.7, 0.95)
-            probabilities = [1-confidence, confidence] if prediction == 1 else [confidence, 1-confidence]
+        probabilities = model.predict_proba(features_scaled)[0]
+        confidence = max(probabilities)
         
         return int(prediction), confidence, probabilities
         
     except Exception as e:
-        st.error(f"Error during prediction: {str(e)}")
-        # Return demo prediction
-        prediction = np.random.randint(0, 2)
-        confidence = np.random.uniform(0.7, 0.95)
-        probabilities = [1-confidence, confidence] if prediction == 1 else [confidence, 1-confidence]
-        return prediction, confidence, probabilities
+        st.error(f"❌ Error during prediction: {str(e)}")
+        st.error("Model prediction failed. Please check model integrity.")
+        st.stop()
 
 def create_risk_factors_chart(features, feature_names):
     """Create a radar chart showing patient risk factors."""
@@ -527,7 +517,7 @@ if auth.is_authenticated():
     user_info = auth.get_current_user()
     st.markdown(f"**👤 Active User:** {user_info['full_name']} | **🟢 Assessment Session:** Active")
 else:
-    st.markdown("**👤 Guest User** | **🟢 Demo Mode:** Active")
+    st.markdown("**👤 Guest User** | **🟢 Assessment Session:** Active")
 
 # Introduction
 st.markdown("""
@@ -540,9 +530,6 @@ Input patient parameters to receive comprehensive risk evaluation with 92.7% acc
 
 # Load model only after authentication
 model, scaler, model_loaded = load_diabetes_model()
-
-if not model_loaded:
-    st.info("🔬 Running in demonstration mode. Input patient data to see sample analysis.")
 
 # Input methods
 st.subheader("📊 Patient Data Input")
